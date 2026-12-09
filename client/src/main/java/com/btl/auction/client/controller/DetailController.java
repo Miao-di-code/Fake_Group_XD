@@ -272,7 +272,7 @@ public final class DetailController implements Screen {
                         Math.max(0, (bid.createdAtEpochMs() - startAt) / 1000.0),
                         bid.amountVnd()));
             }
-            bidChart.getData().setAll(series);
+            bidChart.getData().setAll(java.util.List.of(series));
         });
     }
 

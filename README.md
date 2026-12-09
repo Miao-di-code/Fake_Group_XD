@@ -1,72 +1,126 @@
 # Online Auction System
 
-Ứng dụng đấu giá trực tuyến Java 17 gồm JavaFX/FXML client, TCP JSON server và SQLite. Maven có ba module: `common` (model/DTO/protocol), `server` (service/DAO/socket), `client` (GUI/socket). Chỉ server truy cập database. **Chỉ muốn sử dụng ứng dụng:** xem [hướng dẫn người dùng](docs/hdsd.md). **Muốn học dự án:** bắt đầu từ [docs/guide.md](docs/guide.md).
+**Đấu giá thời gian thực trên desktop.** Người bán mở phiên, nhiều người mua đặt giá cùng lúc và mọi client đang xem nhận giá mới ngay khi server chấp nhận lượt đặt giá.
 
-## 1. Chuẩn bị Windows và VS Code
+![Java 17](https://img.shields.io/badge/Java-17-263445?style=flat-square)
+![JavaFX 21](https://img.shields.io/badge/JavaFX-21-263445?style=flat-square)
+![SQLite](https://img.shields.io/badge/Database-SQLite-263445?style=flat-square)
 
-Mở thư mục `D:\BTL_LTNC` bằng VS Code (File → Open Folder). Cài JDK 17 và Maven 3.9.x, hoặc dùng môi trường Anaconda `_env` đã chuẩn bị trong thư mục này. `environment.yml` ghi phiên bản OpenJDK/Maven. Nếu có Conda nhưng chưa có `_env`, tạo bằng `conda env create -p .\_env -f environment.yml`; Maven cần tải dependency lần đầu khi có mạng. JavaFX cần Windows desktop.
+[Chạy nhanh](#chạy-nhanh) · [Kết nối nhiều máy](#kết-nối-nhiều-máy) · [Kiến trúc](#kiến-trúc) · [Kiểm thử](#kiểm-thử)
 
-Các script PowerShell dưới đây chọn JDK/Maven và repository từ `_env`; không cần tự đặt CLASSPATH hay tìm Main Class. Trong PowerShell ở root:
+## Tính năng
 
-```powershell
-.\scripts\Use-LocalConda.ps1
-java -version
-mvn -version
-.\scripts\run-tests.ps1
-```
+| Vai trò | Thao tác |
+| :-- | :-- |
+| **Seller** | Quản lý sản phẩm và đặt lịch mở, đóng phiên đấu giá. |
+| **Bidder** | Theo dõi phiên, đặt giá, cấu hình giá tối đa và bước tăng cho auto-bid. |
+| **Admin** | Xem sản phẩm và phiên đấu giá, xác nhận thanh toán hoặc hủy phiên theo trạng thái. |
 
-Nếu dùng JDK/Maven hệ thống thay cho `_env`, chạy trực tiếp `mvn -B clean verify` khi dependency có thể tải từ Maven Central. Bản CI cũng dùng lệnh này. Tại môi trường cục bộ hiện tại, `run-tests.ps1` dùng `mvn -o -B clean verify` với dependency đã lưu trong `_env`; `-Online` bỏ cờ offline.
+Màn chi tiết hiển thị thời gian còn lại, người dẫn đầu và biểu đồ lịch sử giá. Với cấu hình mặc định, một lượt đặt giá hợp lệ trong **30 giây cuối** kéo dài phiên thêm **30 giây**. Khi phiên kết thúc, server chốt người thắng và gửi kết quả tới các client đang theo dõi.
 
-## 2. Database và dữ liệu demo
+## Chạy nhanh
 
-`DatabaseInitializer` tự tạo/nâng schema SQLite khi seed hoặc khởi động server. Không cần chạy SQL thủ công. Seed một database demo riêng:
+Cần **JDK 17** và **Maven**. Chạy các lệnh PowerShell bên dưới tại thư mục chứa `pom.xml`. Maven tải JavaFX và các thư viện cần thiết trong lần build đầu tiên.
 
-```powershell
-.\scripts\seed-demo.ps1
-```
-
-Mặc định script ghi `data/demo.db`, tạo một Admin, một Seller, hai Bidder; ba sản phẩm Electronics/Art/Vehicle; một phiên RUNNING và hai phiên OPEN. Chạy lại không tạo trùng. Phiên RUNNING có hạn khoảng 30 phút từ lần seed đầu; nếu đã kết thúc, Seller có thể tạo sản phẩm/phiên mới. Mật khẩu chỉ dành cho demo local, lưu dạng hash trong SQLite. Nếu cần đổi trước lần seed đầu, đặt biến môi trường `AUCTION_DEMO_PASSWORD` trong PowerShell; seed lại với mật khẩu khác trên cùng database sẽ bị từ chối.
-
-| Vai trò | Username | Mật khẩu local mặc định |
-| --- | --- | --- |
-| Admin | `demo_admin` | `DemoPass123!` |
-| Seller | `demo_seller` | `DemoPass123!` |
-| Bidder A | `demo_bidder_a` | `DemoPass123!` |
-| Bidder B | `demo_bidder_b` | `DemoPass123!` |
-
-`data/` nằm trong `.gitignore`; không đưa database demo hay password thật vào Git. Admin không được đăng ký qua GUI; ngoài demo, dùng `AdminBootstrap` theo [BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md).
-
-## 3. Chạy Server và nhiều Client
-
-Mở PowerShell thứ nhất tại `D:\BTL_LTNC`:
+**1. Build dự án**
 
 ```powershell
-.\scripts\run-server.ps1 -DatabasePath 'data/demo.db'
+mvn -B clean install
 ```
 
-Server bind `127.0.0.1:5555` mặc định. `-Port`, `-DatabasePath`, `-AntiSnipeWindowSeconds`, `-AntiSnipeExtensionSeconds` là tham số tùy chọn; mặc định chống bid sát giờ là 30/30 giây. Ctrl+C dừng server. Trong PowerShell thứ hai và thứ ba, mỗi cửa sổ chạy:
+**2. Khởi động server**
 
 ```powershell
-.\scripts\run-client.ps1
+$env:AUCTION_BIND_HOST = '127.0.0.1'
+mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.ServerMain'
 ```
 
-`ClientMain` mở cửa sổ login bằng `javafx-maven-plugin`; mỗi lần chạy là một client riêng. Đăng nhập Seller tạo sản phẩm và phiên, mở hai client Bidder xem cùng phiên rồi đặt giá; giá và trạng thái được server đẩy tới cửa sổ đang xem. Màn chi tiết có lịch sử/biểu đồ, auto-bid và countdown. `scripts/run-demo.ps1` gộp seed và mở server ở cửa sổ hiện tại; sau đó mở client ở cửa sổ khác. Hướng dẫn click chi tiết ở [DEMO_SCENARIOS.md](docs/DEMO_SCENARIOS.md) và [GUI_GUIDE.md](docs/GUI_GUIDE.md).
+Giữ terminal mở sau khi thấy `Auction server listening on 127.0.0.1:5555`. Server tự khởi tạo SQLite tại `data/auction.db`.
 
-## 4. Test và báo cáo
+**3. Mở client** trong một PowerShell khác.
 
 ```powershell
-.\scripts\run-tests.ps1
+mvn -pl client javafx:run
 ```
 
-Script chạy Maven `clean verify`: JUnit 5, Checkstyle, JaCoCo (server phải đạt line coverage ≥60%). Test dùng database tạm, không sửa `data/demo.db`. Kết quả XML/HTML ở `*/target/surefire-reports` và `*/target/site/jacoco`. E2E TCP với server chạy đúng cổng 5555 có thể chạy riêng khi cổng đang trống:
+Nhập `127.0.0.1` vào ô **Địa chỉ máy chủ**, sau đó đăng ký tài khoản Seller hoặc Bidder. Chạy lại lệnh client trong một terminal khác để mở thêm cửa sổ.
+
+<details>
+<summary>Thử với dữ liệu và tài khoản có sẵn</summary>
+
+Nếu cổng 5555 đang được sử dụng, dừng server hiện tại trước. Sau đó tạo và mở một database demo riêng.
 
 ```powershell
-.\scripts\Use-LocalConda.ps1
-mvn -o -B -pl server -am test '-Dtest=SocketServerIntegrationTest#finalEndToEndFlowSurvivesServerRestartAndKeepsWinner' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dauction.e2e.port=5555'
+mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.service.DemoSeeder' '-Dexec.args=data/demo.db'
+mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.ServerMain' '-Dexec.args=5555 data/demo.db'
 ```
 
-GUI smoke test `scripts/test-gui.ps1` cần server thật đang chạy với DB tạm; với DB đã seed, `scripts/test-gui.ps1 -Admin` kiểm tra login/Admin/logout. Hướng dẫn ở [GUI_GUIDE.md](docs/GUI_GUIDE.md). Kết quả nghiệm thu và giới hạn ở [FINAL_ACCEPTANCE_REPORT.md](docs/FINAL_ACCEPTANCE_REPORT.md). Workflow CI ở `.github/workflows/ci.yml` chạy `mvn -B clean verify` trên JDK 17; chưa khẳng định GitHub Actions xanh nếu chưa chạy trên GitHub.
+| Tài khoản | Quyền |
+| :-- | :-- |
+| `demo_seller` | Seller |
+| `demo_bidder_a`, `demo_bidder_b` | Bidder |
+| `demo_admin` | Admin |
 
-## 5. Tài liệu và cấu trúc
+Mật khẩu mặc định của dữ liệu mẫu là `DemoPass123!`. Muốn dùng mật khẩu riêng, đặt `AUCTION_DEMO_PASSWORD` trước khi tạo **database mẫu mới**. Phiên mẫu đang chạy kết thúc sau khoảng 30 phút kể từ lúc tạo.
 
-[docs/guide.md](docs/guide.md) là mục lục đầy đủ theo thứ tự học. [ARCHITECTURE.md](docs/ARCHITECTURE.md) có sơ đồ lớp, OOP, mẫu thiết kế và bản đồ module; [CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md) lần theo một lượt đặt giá. [REQUIREMENTS.md](docs/REQUIREMENTS.md) đối chiếu hai PDF; [CONTRACTS.md](docs/CONTRACTS.md) và [API_PROTOCOL.md](docs/API_PROTOCOL.md) ghi giao thức; [FINAL_ACCEPTANCE_REPORT.md](docs/FINAL_ACCEPTANCE_REPORT.md) ghi kết quả lịch sử. Kế hoạch commit là dự kiến, không phải lịch sử Git.
+Để thử cập nhật trực tiếp, mở hai client, đăng nhập bằng hai tài khoản bidder và chọn cùng một phiên. Đặt giá ở cửa sổ thứ nhất rồi quan sát giá và biểu đồ ở cửa sổ thứ hai.
+
+</details>
+
+## Kết nối nhiều máy
+
+**1. Kết nối Wi-Fi trên các máy khách**
+
+```text
+Tên Wi-Fi : <TEN_WIFI_HOTSPOT>
+Mật khẩu  : <MAT_KHAU_HOTSPOT>
+```
+
+> Thay hai chỗ trên bằng **tên mạng** và **mật khẩu** hiển thị trong **Settings → Network & Internet → Mobile hotspot** trên laptop phát mạng.
+
+**2. Khởi động server trên laptop phát hotspot**
+
+```powershell
+$env:AUCTION_BIND_HOST = '<IP_HOTSPOT_MAY_CHU>'
+mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.ServerMain'
+```
+
+> Thay toàn bộ `<IP_HOTSPOT_MAY_CHU>`, gồm cả dấu `<` và `>`, bằng **IPv4 của adapter hotspot trên laptop server**. Cách nhanh là chạy `ipconfig` trên một máy khách đã vào hotspot, rồi lấy IPv4 ở dòng **Default Gateway** của kết nối Wi-Fi đó. Giữ nguyên dấu nháy đơn quanh IP trong lệnh.
+
+**3. Mở client và nhập địa chỉ máy chủ**
+
+Sau khi mở client bằng lệnh ở phần chạy nhanh, điền **chính IP ở bước 2** vào ô **Địa chỉ máy chủ**. Ô này nhận địa chỉ IP của server. Tên Wi-Fi và mật khẩu chỉ dùng để kết nối mạng trong Windows. Cổng mặc định của ứng dụng là `5555`.
+
+Nếu chưa kết nối được, chạy lệnh sau **trên máy khách**:
+
+```powershell
+Test-NetConnection '<IP_HOTSPOT_MAY_CHU>' -Port 5555
+```
+
+> Thay chỗ điền bằng cùng IPv4 ở bước 2. Nếu `TcpTestSucceeded` là `False`, kiểm tra máy khách đã vào đúng Wi-Fi, terminal server đã hiện địa chỉ đó và Windows Firewall đã cho phép TCP `5555` trong mạng hotspot.
+
+## Kiến trúc
+
+```mermaid
+flowchart LR
+    A["JavaFX · Seller"] <-->|"TCP / JSON"| S["Auction Server"]
+    B["JavaFX · Bidder"] <-->|"TCP / JSON"| S
+    C["JavaFX · Admin"] <-->|"TCP / JSON"| S
+    S --- D[("SQLite")]
+```
+
+| Module | Trách nhiệm |
+| :-- | :-- |
+| [common](common/) | Model, DTO và giao thức JSON dùng chung. |
+| [server](server/) | Xác thực, xử lý giá, quản lý phiên, phát sự kiện và truy cập SQLite. |
+| [client](client/) | Giao diện JavaFX, kết nối socket và cập nhật màn hình từ sự kiện server. |
+
+Các giao dịch ghi giành quyền ghi SQLite trước khi đọc dữ liệu cần cập nhật. Khóa theo phiên giữ thứ tự xử lý và phát sự kiện trong từng phiên.
+
+## Kiểm thử
+
+```powershell
+mvn -B clean verify
+```
+
+Bộ test JUnit kiểm tra phân quyền, đặt giá đồng thời trong cùng phiên và giữa hai phiên, auto-bid, gia hạn, và cập nhật qua socket. Maven chạy Checkstyle và JaCoCo. CI kiểm tra ngưỡng 60% số dòng tính chung ba module. Báo cáo được tạo trong `target/surefire-reports/` và `target/site/jacoco/` của từng module. [Workflow CI](.github/workflows/ci.yml)

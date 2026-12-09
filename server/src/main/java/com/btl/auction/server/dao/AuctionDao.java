@@ -89,6 +89,15 @@ public final class AuctionDao {
         }
     }
 
+    private AuctionDto map(ResultSet rows) throws SQLException {
+        long leader = rows.getLong("leader_user_id");
+        Long leaderId = rows.wasNull() ? null : leader;
+        return new AuctionDto(rows.getLong("id"), rows.getLong("item_id"),
+                rows.getLong("start_at_ms"), rows.getLong("end_at_ms"),
+                rows.getLong("current_price_vnd"), leaderId,
+                AuctionStatus.valueOf(rows.getString("status")));
+    }
+
     public boolean extendEnd(Connection connection, long id, long oldEnd, long newEnd)
             throws SQLException {
         try (PreparedStatement sql = connection.prepareStatement(
@@ -99,14 +108,5 @@ public final class AuctionDao {
             sql.setLong(3, oldEnd);
             return sql.executeUpdate() == 1;
         }
-    }
-
-    private AuctionDto map(ResultSet rows) throws SQLException {
-        long leader = rows.getLong("leader_user_id");
-        Long leaderId = rows.wasNull() ? null : leader;
-        return new AuctionDto(rows.getLong("id"), rows.getLong("item_id"),
-                rows.getLong("start_at_ms"), rows.getLong("end_at_ms"),
-                rows.getLong("current_price_vnd"), leaderId,
-                AuctionStatus.valueOf(rows.getString("status")));
     }
 }
