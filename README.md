@@ -1,121 +1,142 @@
 # Online Auction System
 
-**Đấu giá thời gian thực trên desktop.** Người bán mở phiên, nhiều người mua đặt giá cùng lúc và mọi client đang xem nhận giá mới ngay khi server chấp nhận lượt đặt giá.
+**Ứng dụng đấu giá thời gian thực trên desktop.** Người bán đăng sản phẩm và mở phiên đấu giá. Nhiều người mua có thể đặt giá đồng thời, theo dõi giá mới và xem kết quả trên giao diện JavaFX. Một máy chạy server để xử lý phiên và lưu dữ liệu. Các client có thể chạy trên cùng máy hoặc trên nhiều laptop dùng chung mạng nội bộ.
 
 ![Java 17](https://img.shields.io/badge/Java-17-263445?style=flat-square)
 ![JavaFX 21](https://img.shields.io/badge/JavaFX-21-263445?style=flat-square)
 ![SQLite](https://img.shields.io/badge/Database-SQLite-263445?style=flat-square)
 
-[Chạy nhanh](#chạy-nhanh) · [Kết nối nhiều máy](#kết-nối-nhiều-máy) · [Kiến trúc](#kiến-trúc) · [Kiểm thử](#kiểm-thử)
+[Cài đặt](#công-nghệ-và-cài-đặt) · [Chạy ứng dụng](#chạy-ứng-dụng) · [Kết nối nhiều máy](#kết-nối-nhiều-máy) · [Chức năng](#chức-năng-đã-hoàn-thành) · [Video demo](#video-demo)
 
-## Tính năng
+## Công nghệ và cài đặt
 
-| Vai trò | Thao tác |
+| Thành phần | Công nghệ |
 | :-- | :-- |
-| **Seller** | Quản lý sản phẩm và đặt lịch mở, đóng phiên đấu giá. |
-| **Bidder** | Theo dõi phiên, đặt giá, cấu hình giá tối đa và bước tăng cho auto-bid. |
-| **Admin** | Xem sản phẩm và phiên đấu giá, xác nhận thanh toán hoặc hủy phiên theo trạng thái. |
+| Ngôn ngữ và build | Java 17, Apache Maven |
+| Giao diện | JavaFX 21.0.2, FXML, CSS |
+| Mạng | Java Socket TCP, thông điệp JSON UTF-8 qua Gson |
+| Lưu trữ | SQLite qua JDBC, chỉ server truy cập |
+| Kiểm thử và CI | JUnit 5, Checkstyle, JaCoCo, GitHub Actions |
 
-Màn chi tiết hiển thị thời gian còn lại, người dẫn đầu và biểu đồ lịch sử giá. Với cấu hình mặc định, một lượt đặt giá hợp lệ trong **30 giây cuối** kéo dài phiên thêm **30 giây**. Khi phiên kết thúc, server chốt người thắng và gửi kết quả tới các client đang theo dõi.
+Hướng dẫn chạy dưới đây dùng **Windows và PowerShell**. Cài **JDK 17** và **Maven** trên mỗi máy chạy từ mã nguồn. Máy mở client cần môi trường đồ họa. Maven tải JavaFX và các thư viện cần thiết trong lần build đầu tiên. Server tự tạo database SQLite khi khởi động.
 
-## Chạy nhanh
+Kiểm tra môi trường trong PowerShell bằng hai lệnh sau.
 
-Cần **JDK 17** và **Maven**. Chạy các lệnh PowerShell bên dưới tại thư mục chứa `pom.xml`. Maven tải JavaFX và các thư viện cần thiết trong lần build đầu tiên.
+```powershell
+java -version
+mvn -version
+```
 
-**1. Build dự án**
+## Cấu trúc dự án
+
+| Module | Trách nhiệm |
+| :-- | :-- |
+| [common](common/) | Model, DTO và định dạng thông điệp dùng chung. |
+| [server](server/) | Xác thực, xử lý lượt đặt giá, quản lý phiên, lưu SQLite và gửi sự kiện. |
+| [client](client/) | Giao diện JavaFX, kết nối TCP và cập nhật dữ liệu khi server gửi sự kiện. |
+
+```mermaid
+flowchart LR
+    A["Seller · Bidder · Admin"] --> C["JavaFX Client"]
+    C <-->|TCP / JSON| S["Auction Server"]
+    S --- D[("SQLite")]
+```
+
+Xem thêm [sơ đồ lớp](CLASS_DIAGRAMS.md) để theo dõi các lớp chính và đường đi của một yêu cầu.
+
+## Chạy ứng dụng
+
+Chạy các lệnh tại thư mục chứa `pom.xml`.
+
+### 1. Build dự án
 
 ```powershell
 mvn -B clean install
 ```
 
-**2. Khởi động server**
+Nếu chạy trên nhiều máy, thực hiện bước này trên máy chủ và từng máy khách dùng mã nguồn.
+
+### 2. Mở server
+
+Trong PowerShell thứ nhất, chạy hai lệnh sau để thử trên cùng một máy.
 
 ```powershell
 $env:AUCTION_BIND_HOST = '127.0.0.1'
 mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.ServerMain'
 ```
 
-Giữ terminal mở sau khi thấy `Auction server listening on 127.0.0.1:5555`. Server tự khởi tạo SQLite tại `data/auction.db`.
+Giữ terminal mở khi thấy `Auction server listening on 127.0.0.1:5555`. Server lưu dữ liệu mặc định tại `data/auction.db`. Để máy khác kết nối, cấu hình theo mục [Kết nối nhiều máy](#kết-nối-nhiều-máy).
 
-**3. Mở client** trong một PowerShell khác.
+### 3. Mở client
+
+Mở PowerShell thứ hai tại thư mục dự án và chạy lệnh dưới đây.
 
 ```powershell
 mvn -pl client javafx:run
 ```
 
-Nhập `127.0.0.1` vào ô **Địa chỉ máy chủ**, sau đó đăng ký tài khoản Seller hoặc Bidder. Chạy lại lệnh client trong một terminal khác để mở thêm cửa sổ.
+Nhập `127.0.0.1` vào ô **Địa chỉ máy chủ** khi client chạy trên máy server với cấu hình ở bước 2. Sau đó đăng ký hoặc đăng nhập. Mỗi lần chạy lệnh client từ một terminal khác sẽ mở thêm một cửa sổ.
 
 <details>
-<summary>Thử với dữ liệu và tài khoản có sẵn</summary>
+<summary>Dùng tài khoản và phiên đấu giá mẫu</summary>
 
-Nếu cổng 5555 đang được sử dụng, dừng server hiện tại trước. Sau đó tạo và mở một database demo riêng.
+Sau khi build, chạy hai lệnh dưới đây trên máy chủ. Nếu đang có server chạy ở cổng `5555`, dừng tiến trình đó trước. Đặt `AUCTION_BIND_HOST` theo chế độ kết nối đã chọn.
 
 ```powershell
 mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.service.DemoSeeder' '-Dexec.args=data/demo.db'
 mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.ServerMain' '-Dexec.args=5555 data/demo.db'
 ```
 
-| Tài khoản | Quyền |
+| Vai trò | Tài khoản mẫu |
 | :-- | :-- |
-| `demo_seller` | Seller |
-| `demo_bidder_a`, `demo_bidder_b` | Bidder |
-| `demo_admin` | Admin |
+| Seller | `demo_seller` |
+| Bidder | `demo_bidder_a`, `demo_bidder_b` |
+| Admin | `demo_admin` |
 
-Mật khẩu mặc định của dữ liệu mẫu là `DemoPass123!`. Muốn dùng mật khẩu riêng, đặt `AUCTION_DEMO_PASSWORD` trước khi tạo **database mẫu mới**. Phiên mẫu đang chạy kết thúc sau khoảng 30 phút kể từ lúc tạo.
+Mật khẩu mặc định của cả bốn tài khoản mẫu là `DemoPass123!`. Có thể đặt `AUCTION_DEMO_PASSWORD` trước khi tạo database mẫu mới. Phiên mở sẵn kết thúc khoảng 30 phút sau khi tạo dữ liệu.
 
-Để thử cập nhật trực tiếp, mở hai client, đăng nhập bằng hai tài khoản bidder và chọn cùng một phiên. Đặt giá ở cửa sổ thứ nhất rồi quan sát giá và biểu đồ ở cửa sổ thứ hai.
+Mở hai client, đăng nhập bằng hai tài khoản Bidder và chọn cùng một phiên đang chạy. Đặt giá ở cửa sổ thứ nhất rồi kiểm tra giá và biểu đồ ở cửa sổ thứ hai.
 
 </details>
 
 ## Kết nối nhiều máy
 
-**1. Kết nối Wi-Fi trên các máy khách**
+**1. Kết nối vào Wi-Fi do laptop server phát.** Trên máy chủ, bật **Settings → Network & Internet → Mobile hotspot**. Trên máy khách, chọn mạng và nhập mật khẩu hiển thị trong phần cài đặt đó.
 
 ```text
 Tên Wi-Fi : <TEN_WIFI_HOTSPOT>
 Mật khẩu  : <MAT_KHAU_HOTSPOT>
 ```
 
-> Thay hai chỗ trên bằng **tên mạng** và **mật khẩu** hiển thị trong **Settings → Network & Internet → Mobile hotspot** trên laptop phát mạng.
-
-**2. Khởi động server trên laptop phát hotspot**
+**2. Khởi động server tại IP hotspot.** Dùng hai lệnh dưới đây khi chạy qua hotspot.
 
 ```powershell
 $env:AUCTION_BIND_HOST = '<IP_HOTSPOT_MAY_CHU>'
 mvn -pl server exec:java '-Dexec.mainClass=com.btl.auction.server.ServerMain'
 ```
 
-> Thay toàn bộ `<IP_HOTSPOT_MAY_CHU>`, gồm cả dấu `<` và `>`, bằng **IPv4 của adapter hotspot trên laptop server**. Cách nhanh là chạy `ipconfig` trên một máy khách đã vào hotspot, rồi lấy IPv4 ở dòng **Default Gateway** của kết nối Wi-Fi đó. Giữ nguyên dấu nháy đơn quanh IP trong lệnh.
+> Thay toàn bộ `<IP_HOTSPOT_MAY_CHU>`, gồm cả dấu `<` và `>`, bằng IPv4 của laptop server trên mạng hotspot. Trên một máy khách đã kết nối, chạy `ipconfig` và xem IPv4 ở dòng **Default Gateway** của kết nối Wi-Fi đó. Giữ dấu nháy đơn quanh IP trong lệnh.
 
-**3. Mở client và nhập địa chỉ máy chủ**
+**3. Mở client trên từng máy khách.** Chạy lệnh Maven ở bước 3 của mục [Chạy ứng dụng](#chạy-ứng-dụng). Nhập **chính IP ở trên** vào ô **Địa chỉ máy chủ**. Cổng mặc định là `5555`.
 
-Sau khi mở client bằng lệnh ở phần chạy nhanh, điền **chính IP ở bước 2** vào ô **Địa chỉ máy chủ**. Ô này nhận địa chỉ IP của server. Tên Wi-Fi và mật khẩu chỉ dùng để kết nối mạng trong Windows. Cổng mặc định của ứng dụng là `5555`.
-
-Nếu chưa kết nối được, chạy lệnh sau **trên máy khách**:
+Nếu client chưa kết nối được, thay IP trong lệnh dưới đây rồi chạy trên máy khách.
 
 ```powershell
 Test-NetConnection '<IP_HOTSPOT_MAY_CHU>' -Port 5555
 ```
 
-> Thay chỗ điền bằng cùng IPv4 ở bước 2. Nếu `TcpTestSucceeded` là `False`, kiểm tra máy khách đã vào đúng Wi-Fi, terminal server đã hiện địa chỉ đó và Windows Firewall đã cho phép TCP `5555` trong mạng hotspot.
+Nếu `TcpTestSucceeded` là `False`, kiểm tra máy khách đã vào đúng Wi-Fi, terminal server đang hiện đúng IP và Windows Firewall cho phép TCP `5555` trong mạng hotspot.
 
-## Kiến trúc
+## Chức năng đã hoàn thành
 
-```mermaid
-flowchart LR
-    A["JavaFX · Seller"] <-->|"TCP / JSON"| S["Auction Server"]
-    B["JavaFX · Bidder"] <-->|"TCP / JSON"| S
-    C["JavaFX · Admin"] <-->|"TCP / JSON"| S
-    S --- D[("SQLite")]
-```
-
-| Module | Trách nhiệm |
-| :-- | :-- |
-| [common](common/) | Model, DTO và giao thức JSON dùng chung. |
-| [server](server/) | Xác thực, xử lý giá, quản lý phiên, phát sự kiện và truy cập SQLite. |
-| [client](client/) | Giao diện JavaFX, kết nối socket và cập nhật màn hình từ sự kiện server. |
-
-Các giao dịch ghi giành quyền ghi SQLite trước khi đọc dữ liệu cần cập nhật. Khóa theo phiên giữ thứ tự xử lý và phát sự kiện trong từng phiên.
+- [x] **Tài khoản và phân quyền.** Đăng ký Seller hoặc Bidder, đăng nhập, đăng xuất và kiểm tra quyền tại server. Tài khoản Admin được tạo ở phía server.
+- [x] **Quản lý sản phẩm và phiên.** Seller thêm, sửa, xóa sản phẩm theo quyền và trạng thái, rồi đặt lịch tạo phiên đấu giá.
+- [x] **Đặt giá thời gian thực.** Server kiểm tra lượt đặt giá, xử lý các lượt gửi đồng thời và gửi giá mới tới client đang xem.
+- [x] **Kết thúc phiên và quản trị.** Server tự đóng phiên, xác định người thắng và lưu lịch sử. Admin có thể xác nhận thanh toán hoặc hủy phiên theo trạng thái cho phép.
+- [x] **Auto-bid.** Bidder thiết lập giá tối đa và bước tăng, rồi có thể tắt cấu hình trong màn chi tiết.
+- [x] **Gia hạn sát giờ.** Một lượt đặt giá hợp lệ trong 30 giây cuối gia hạn thêm 30 giây theo cấu hình mặc định.
+- [x] **Biểu đồ giá.** Biểu đồ đường và lịch sử tự cập nhật khi có lượt đặt giá mới.
+- [x] **Sao lưu và khôi phục.** Máy chủ hỗ trợ xuất snapshot JSON và khôi phục sang database mới.
 
 ## Kiểm thử
 
@@ -123,4 +144,6 @@ Các giao dịch ghi giành quyền ghi SQLite trước khi đọc dữ liệu c
 mvn -B clean verify
 ```
 
-Bộ test JUnit kiểm tra phân quyền, đặt giá đồng thời trong cùng phiên và giữa hai phiên, auto-bid, gia hạn, và cập nhật qua socket. Maven chạy Checkstyle và JaCoCo. CI kiểm tra ngưỡng 60% số dòng tính chung ba module. Báo cáo được tạo trong `target/surefire-reports/` và `target/site/jacoco/` của từng module. [Workflow CI](.github/workflows/ci.yml)
+Maven chạy JUnit, Checkstyle và JaCoCo. Báo cáo nằm trong `target/surefire-reports/` và `target/site/jacoco/` của từng module. GitHub Actions kiểm tra ngưỡng 60% số dòng tính chung ba module. [Workflow CI](.github/workflows/ci.yml)
+
+## Video demo
